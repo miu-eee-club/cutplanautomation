@@ -9,7 +9,7 @@ nav{display:flex;gap:6px;margin-bottom:8px}nav button{margin:0}.late{background:
 .k{display:inline-block;background:#fff;border:1px solid #b8c7d1;border-radius:8px;padding:8px 14px;margin:4px 6px 4px 0;text-align:center;min-width:90px}.k b{display:block;font-size:20px}.k.bad b{color:#b3263e}
 </style>
 <header><b>Cutting Control</b><span id="who"></span></header><main id="app"></main>
-<script src="solver.js"></script><script>
+<script src="solver.js"></script><script src="demo.js"></script><script>
 const $=i=>document.getElementById(i),esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),sum=a=>a.reduce((x,y)=>x+y,0);
 let T=sessionStorage.getItem('t'),S=null,view='dash',cur=null,dirty=false,es=null;
 const PRE={'Adult S-XL':'S,M,L,XL','Adult XS-XXL':'XS,S,M,L,XL,XXL','Baby 0Y-3Y':'0Y,1Y,2Y,3Y','Kids 1-4':'1-2,2-3,3-4','Kids 4-12':'4-5,6-7,8-9,10-11,11-12','Waist':'28,30,32,34,36,38'};
