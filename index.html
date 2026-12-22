@@ -1,0 +1,102 @@
+<!doctype html><html lang="bn"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Cutting Control</title>
+<style>
+body{margin:0;font-family:system-ui,sans-serif;background:#f2f5f7;color:#14232e}header{background:#12466b;color:#fff;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+main{padding:12px 16px;max-width:1100px;margin:auto}h2{font-size:17px;margin:18px 0 8px;border-bottom:2px solid #12466b}label{display:block;font-size:13px;margin-top:8px}
+input,select,button,textarea{font:inherit;font-size:16px;width:100%;box-sizing:border-box;padding:10px;border:1px solid #b8c7d1;border-radius:6px}
+button{background:#12466b;color:#fff;margin-top:10px;border:0;cursor:pointer}button.s{width:auto;margin:0;padding:8px 12px}button.g{background:#187a3a}button.r{background:#b3263e}button.o{background:#e08a00}
+.g2{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0 10px}.t{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px;background:#fff}td,th{border:1px solid #b8c7d1;padding:6px 8px;text-align:center;white-space:nowrap}th{background:#e4ecf1}
+nav{display:flex;gap:6px;margin-bottom:8px}nav button{margin:0}.late{background:#fde2e2}.soon{background:#fff3d6}.ok{background:#e1f5e6}.card{background:#fff;border:1px solid #b8c7d1;border-radius:8px;padding:12px;margin:8px 0;cursor:pointer}.warn{background:#fff3d6;padding:10px;border-radius:6px;margin:8px 0}
+.k{display:inline-block;background:#fff;border:1px solid #b8c7d1;border-radius:8px;padding:8px 14px;margin:4px 6px 4px 0;text-align:center;min-width:90px}.k b{display:block;font-size:20px}.k.bad b{color:#b3263e}
+</style>
+<header><b>Cutting Control</b><span id="who"></span></header><main id="app"></main>
+<script src="solver.js"></script><script>
+const $=i=>document.getElementById(i),esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),sum=a=>a.reduce((x,y)=>x+y,0);
+let T=sessionStorage.getItem('t'),S=null,view='dash',cur=null,dirty=false,es=null;
+const PRE={'Adult S-XL':'S,M,L,XL','Adult XS-XXL':'XS,S,M,L,XL,XXL','Baby 0Y-3Y':'0Y,1Y,2Y,3Y','Kids 1-4':'1-2,2-3,3-4','Kids 4-12':'4-5,6-7,8-9,10-11,11-12','Waist':'28,30,32,34,36,38'};
+const FAB=[['Single jersey 30/1',5,.55],['Single jersey 40/1',7,.45],['Single jersey 20/1',6,.7],['Fleece 2 thread',4.5,1.1],['Fleece 3 thread',4.5,1.5],['Woven poplin/shirting',5,.25],['Denim',8,1],['Other',5,.5]];
+async function api(url,body,method){const r=await fetch(url,{method:method||(body?'POST':'GET'),headers:{'Content-Type':'application/json','x-token':T||''},body:body?JSON.stringify(body):undefined});const j=await r.json().catch(()=>({}));
+ if(r.status==401&&T){sessionStorage.removeItem('t');location.reload();throw 0}if(!r.ok){alert(j.error||'Error');if(r.status==409)await load(true);throw 0}return j}
+const table=rows=>'<div class="t"><table>'+rows.map((r,i)=>'<tr>'+r.map(v=>i?'<td>'+v+'</td>':'<th>'+v+'</th>').join('')+'</tr>').join('')+'</table></div>';
+const fmt=t=>t?new Date(t).toLocaleString('en-GB'):'',mins=l=>l.start&&l.end?Math.round((l.end-l.start)/60000):0;
+const days=d=>Math.ceil((new Date(d+'T00:00:00')-new Date().setHours(0,0,0,0))/864e5);
+const cls=p=>{if(done(p))return 'ok';const d=days(p.ship);return d<0?'late':d<=3?'soon':''};
+const done=p=>p.lays.every(l=>l.done),dl=d=>{const n=days(d);return n<0?(-n)+' days LATE':n==0?'TODAY':n+' days left'};
+const stat=p=>{const d=p.lays.filter(l=>l.done),cut=sum(d.map(l=>sum(l.m)*l.p)),rej=sum(d.map(l=>sum(l.rej)));return{cut,rej,good:cut-rej,order:sum(p.q),n:d.length,rp:cut?(rej*100/cut).toFixed(2):'0.00',min:sum(d.map(mins)),used:sum(d.map(l=>l.used||0))}};
+const label=(p,m)=>p.sizes.map((z,i)=>m[i]?esc(z)+'-'+m[i]:'').filter(v=>v).join(' ');
+function boot(){if(!T){$('app').innerHTML='<h2>Login</h2><label>Name<input id="ln" autocomplete="username"></label><label>PIN<input id="lp" type="password" autocomplete="current-password"></label><button id="lb">Login</button>';
+ $('lb').onclick=async()=>{const r=await api('/api/login',{name:$('ln').value.trim(),pin:$('lp').value});T=r.token;sessionStorage.setItem('t',T);boot()};return}
+ load(true).then(()=>{es=new EventSource('/api/events?token='+T);es.onmessage=()=>load(false)})}
+async function load(force){const old=S?JSON.stringify([S.pos,S.users]):'';S=await api('/api/state');if(!force&&JSON.stringify([S.pos,S.users])===old)return;
+ if(!force&&(view=='new'||view=='gr'||/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName))){dirty=true;return}render()}
+document.addEventListener('focusout',()=>setTimeout(()=>{if(dirty&&!/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)&&view!='new'&&view!='gr'){dirty=false;render()}},400));
+const RG=()=>({...PRE,...S.ranges});
+const GK=['dash','mk','gr'];
+function render(){const a=S.me.role=='admin';$('who').innerHTML=esc(S.me.name)+' <button class="s r" onclick="sessionStorage.removeItem(\'t\');location.reload()">Logout</button>';
+ let h='';if(S.me.must)h+='<div class="warn">Change the default PIN now: <input id="np" type="password" placeholder="New PIN (4+)" style="width:auto"> <button class="s" onclick="chpin()">Save PIN</button></div>';
+ const tabs=a?[['dash','Dashboard'],['new','New PO'],['users','People'],['mk','Markers'],['gr','Grading']]:[['dash','My POs'],['mk','Markers'],['gr','Grading']];
+ h+='<nav>'+tabs.map(([k,t])=>`<button class="${view==k&&!cur?'o':''}" onclick="view='${k}';cur=null;render()">${t}</button>`).join('')+'</nav>';$('app').innerHTML=h;
+ if(cur&&S.pos.some(p=>p.id==cur))return po(cur);if(!a&&['new','users'].includes(view))view='dash';
+ ({dash:a?dash:mine,new:newPO,users,mk:markers,gr:grading})[view]()}
+async function chpin(){await api('/api/pin',{pin:$('np').value});await load(true)}
+const add=h=>$('app').insertAdjacentHTML('beforeend',h);
+const need=p=>sum(p.lays.map(x=>x.done?0:sum(x.m.map((v,i)=>v*p.cfg.cons[i]))*x.p));
+const short=p=>p.fab>0&&!done(p)&&need(p)>p.fab-stat(p).used;
+function kpi(L){const t=L.map(stat),cut=sum(t.map(x=>x.cut)),rej=sum(t.map(x=>x.rej)),lays=sum(t.map(x=>x.n)),min=sum(t.map(x=>x.min));
+ const k=(n,l,b)=>`<div class="k${b?' bad':''}"><b>${n}</b>${l}</div>`,late=L.filter(p=>!done(p)&&days(p.ship)<0).length;
+ return k(L.length,'POs')+k(L.filter(p=>!done(p)).length,'Open')+k(late,'Late',late)+k(sum(t.map(x=>x.order)),'Ordered')+k(sum(t.map(x=>x.good)),'Good cut')+k(cut?(rej*100/cut).toFixed(2)+'%':'0%','Reject')+k(lays?Math.round(min/lays):0,'Min per lay')+k(L.filter(short).length,'Fabric short',L.filter(short).length)}
+const sorted=()=>[...S.pos].sort((x,y)=>done(x)-done(y)||x.ship.localeCompare(y.ship));
+function mine(){add('<h2>My POs (earliest shipment first)</h2>'+kpi(S.pos)+(sorted().map(p=>{const s=stat(p);return`<div class="card ${cls(p)}" onclick="cur='${p.id}';render()"><b>${esc(p.po)}</b> ${esc(p.style)} ${esc(p.col)}<br>Ship ${esc(p.ship)} (${done(p)?'DONE':dl(p.ship)})<br>Good ${s.good} of ${s.order}, lays ${s.n}/${p.lays.length}, reject ${s.rp}%${short(p)?'<br><b style="color:#b3263e">FABRIC SHORT</b>':''}</div>`}).join('')||'<p>No PO assigned yet.</p>'))}
+function dash(){const L=sorted(),sp=[...new Set(S.pos.map(p=>p.sup))];
+ add('<h2>Summary</h2>'+kpi(S.pos)+'<h2>By supervisor</h2>'+table([['Supervisor','POs','Late','Ordered','Good','Reject %','Lays','Minutes'],...sp.map(n=>{const l=S.pos.filter(p=>p.sup==n),t=l.map(stat),c=sum(t.map(x=>x.cut));return[esc(n),l.length,l.filter(p=>!done(p)&&days(p.ship)<0).length,sum(t.map(x=>x.order)),sum(t.map(x=>x.good)),c?(sum(t.map(x=>x.rej))*100/c).toFixed(2):'0.00',sum(t.map(x=>x.n)),sum(t.map(x=>x.min))]})])+
+ '<h2>All POs</h2>'+table([['PO','Style','Colour','Supervisor','Ship','Time','Order','Good','Reject %','Lays','Minutes','Fabric balance','Status'],...L.map(p=>{const s=stat(p);return['<a href="#" onclick="cur=\''+p.id+'\';render();return false">'+esc(p.po)+'</a>',esc(p.style),esc(p.col),esc(p.sup),esc(p.ship),done(p)?'':dl(p.ship),s.order,s.good,s.rp,s.n+'/'+p.lays.length,s.min,p.fab?(p.fab-s.used).toFixed(1)+(short(p)?' SHORT':''):'-',done(p)?'Done':s.n?'Running':'Waiting']})])+'<button onclick="exp()">Download Excel file (CSV)</button>');
+ const tb=document.querySelectorAll('#app table');[...tb[1].querySelectorAll('tr')].forEach((r,i)=>{if(i&&L[i-1])r.className=cls(L[i-1])})}
+const gradeTable=(sizes,text)=>{const b=Math.floor((sizes.length-1)/2);return table([['Point',...sizes.map(esc)],...text.split('\n').filter(l=>l.trim()).map(l=>{const[n,v,st]=l.split(',');return[esc(n),...sizes.map((_,i)=>+(+v+(i-b)*st).toFixed(2))]})])};
+const GDEF='Chest, 50, 2.5\nBody length, 70, 2\nSleeve length, 20, 1';
+function grading(){add(`<h2>Grading chart</h2><label>Size range<select id="gs">${Object.keys(RG()).map(k=>`<option>${esc(k)}</option>`).join('')}</select></label><label>One per line: point, base value, step per size (middle size is the base)<textarea id="gt" rows="5">${GDEF}</textarea></label><button onclick="$('go2').innerHTML=gradeTable(RG()[$('gs').value].split(','),$('gt').value)">Show chart</button><div id="go2"></div>`)}
+function markers(){const a=S.me.role=='admin';add('<h2>Marker library</h2>'+(S.marks.length?table([['Style','Pcs','Dia','Length','m/pc','Eff %',...(a?['']:[])],...S.marks.map(m=>[esc(m[0].split('=')[0]),m[4],m[3],m[1],(m[1]/m[4]).toFixed(3),'<span style="color:'+(m[2]<86?'#b3263e':'inherit')+'">'+m[2]+'</span>',...(a?[`<button class="s r" onclick="delM(decodeURIComponent('${encodeURIComponent(m[0])}'))">x</button>`]:[])])]):'<p>No markers yet.</p>')+(a?'<h2>Add markers</h2><textarea id="mt" rows="5" placeholder="Paste lines: marker detail, length, efficiency, dia"></textarea><button onclick="addM()">Add markers</button>':''))}
+async function addM(){const rows=[];$('mt').value.split('\n').filter(l=>l.trim()).forEach(l=>{const m=l.trim().match(/^(.*?)\s+([\d.]+)\s+([\d.]+)%?\s+([\d.]+)$/),p=m&&m[1].match(/=(\d+)\s*PCS/i);if(m&&p)rows.push([m[1],+m[2],+m[3],+m[4],+p[1]])});if(!rows.length)return alert('No lines could be read');await api('/api/marks',{rows});load(true)}
+async function delM(n){await api('/api/marks?name='+encodeURIComponent(n),null,'DELETE');load(true)}
+function po(id){const p=S.pos.find(v=>v.id==id),a=S.me.role=='admin',s=stat(p),n=p.lays.findIndex(l=>!l.done),l=p.lays[n],len=x=>sum(x.m.map((v,i)=>v*p.cfg.cons[i])),mineP=!a&&p.sup==S.me.name;
+ const cut=p.sizes.map((_,i)=>sum(p.lays.map(x=>x.done?x.m[i]*x.p:0))),rej=p.sizes.map((_,i)=>sum(p.lays.map(x=>x.done?x.rej[i]:0))),nd=need(p);
+ let h=`<button class="s" onclick="cur=null;render()">&larr; Back</button><h2>${esc(p.po)} ${esc(p.style)} ${esc(p.col)}</h2><p>Supervisor ${esc(p.sup)}. Ship ${esc(p.ship)} (${done(p)?'DONE':dl(p.ship)})</p>`+kpi([p]);
+ h+=table([['',...p.sizes.map(esc),'Total'],...[['Order',p.q],['Cut',cut],['Rejected',rej],['Good',cut.map((v,i)=>v-rej[i])],['Short',p.q.map((v,i)=>Math.max(0,v-cut[i]+rej[i]))]].map(([k,a])=>[k,...a,sum(a)]),['Reject %',...cut.map((v,i)=>v?(rej[i]*100/v).toFixed(2):'0.00'),s.rp]]);
+ h+=`<h2>Fabric</h2><p>Used ${s.used.toFixed(2)}. Still needed about ${nd.toFixed(2)}. Estimated total ${(s.used+nd).toFixed(2)} (before end loss).${p.fab?' Balance '+(p.fab-s.used).toFixed(2)+'.':''}</p>`+(short(p)?'<div class="warn"><b>FABRIC SHORT:</b> issued fabric will not cover the remaining lays. Ask for more before spreading.</div>':'')+((a||mineP)?`<div class="g2"><label>Fabric issued<input id="fi" type="number" step="0.01" value="${p.fab}"></label></div><button class="s" onclick="setFab('${p.id}')">Save issued fabric</button>`:'');
+ h+='<h2>All lays</h2>'+table([['Lay','Ratio','Plies','Pcs','Marker m','Est. fabric','Rejected','Start','End','Min','Used','Reason','Status'],...p.lays.map((x,k)=>[k+1,label(p,x.m),x.p,sum(x.m)*x.p,len(x).toFixed(2),(len(x)*x.p).toFixed(1),x.done?sum(x.rej):'',fmt(x.start),fmt(x.end),x.done?mins(x):'',x.done?x.used:'',esc(x.why),x.done?'Cut':k==n?(x.start?'Cutting':'Next'):'Planned'])]);
+ if(p.grade)h+='<h2>Grading chart</h2>'+gradeTable(p.sizes,p.grade);
+ add(h);
+ if(mineP&&l){if(!l.start)add(`<h2>Next: Lay ${n+1} (${label(p,l.m)})</h2><p>${l.p} plies. Marker about ${len(l).toFixed(2)}.</p><button class="g" onclick="startLay('${p.id}',${n})">&#9654; START lay ${n+1}</button>`);
+  else add(`<h2>Lay ${n+1} running: ${label(p,l.m)}</h2><p>Started ${fmt(l.start)}</p><div class="g2"><label>Plies cut<input id="ap" type="number" value="${l.p}"></label><label>Fabric used<input id="fu" type="number" step="0.01" value="${(len(l)*l.p).toFixed(2)}"></label></div><label>Rejected pcs</label><div class="g2">${p.sizes.map((z,i)=>l.m[i]?`<label>${esc(z)}<input id="r${i}" type="number" value="0"></label>`:'').join('')}</div><label>Reason<input id="why"></label><button class="r" onclick="endLay('${p.id}',${n})">&#9632; END lay ${n+1}</button>`)}
+ if(mineP&&p.lays.some(x=>x.done))add(`<button class="o" onclick="undo('${p.id}')">Undo last lay</button>`);
+ if(a)add(`<button class="r" onclick="delPO('${p.id}')">Delete PO</button>`)}
+async function setFab(id){const p=S.pos.find(v=>v.id==id),f=+$('fi').value;if(!(f>=0))return alert('Enter fabric quantity');await api('/api/lays',{id,v:p.v,lays:p.lays,fab:f});load(true)}
+function replan(p){const c=p.cfg,d=p.lays.filter(l=>l.done),diff=p.q.map((v,i)=>v-sum(d.map(l=>l.m[i]*l.p-l.rej[i]))),need=diff.map(v=>Math.max(0,v));let nx=[];
+ if(need.some(v=>v)){const r=solve(need,c.P,c.M,c.x,c.cons,c.L,diff.map((v,i)=>Math.max(0,Math.floor(p.q[i]*c.x/100)+Math.min(0,v))));if(!r)return false;nx=r.l.map(l=>({m:l.m,p:l.p,done:false,rej:p.sizes.map(_=>0),why:'',start:0,end:0,used:0}))}p.lays=[...d,...nx];return true}
+const push=p=>api('/api/lays',{id:p.id,v:p.v,lays:p.lays}).then(()=>load(true)).catch(()=>{});
+function startLay(id,n){const p=JSON.parse(JSON.stringify(S.pos.find(v=>v.id==id)));p.lays[n].start=Date.now();push(p)}
+function endLay(id,n){const p=JSON.parse(JSON.stringify(S.pos.find(v=>v.id==id))),l=p.lays[n],ap=+$('ap').value,rej=p.sizes.map((_,i)=>l.m[i]?+$('r'+i).value:0);
+ if(!(ap>=1&&ap%1==0)||rej.some((v,i)=>v<0||v%1||v>l.m[i]*ap)||!(+$('fu').value>=0))return alert('Check plies, fabric and rejected pieces');
+ Object.assign(l,{p:ap,rej,used:+$('fu').value,why:$('why').value,end:Date.now(),done:true});if(!replan(p))return alert('Cannot plan the rest. Check the numbers.');push(p)}
+function undo(id){const p=JSON.parse(JSON.stringify(S.pos.find(v=>v.id==id))),d=p.lays.filter(l=>l.done);if(!d.length||!confirm('Undo the last finished lay?'))return;const l=d[d.length-1];Object.assign(l,{done:false,rej:p.sizes.map(_=>0),end:0});replan(p);push(p)}
+async function delPO(id){if(confirm('Delete this PO and all its lay records?')){await api('/api/po?id='+id,null,'DELETE');cur=null;load(true)}}
+function users(){add('<h2>People</h2>'+table([['Name','Role',''],...S.users.map(u=>[esc(u.name),u.role=='sup'?'Supervisor':'Admin',u.name==S.me.name?'':`<button class="s r" onclick="delU(decodeURIComponent('${encodeURIComponent(u.name)}'))">Delete</button>`])])+'<h2>Add or reset person</h2><div class="g2"><label>Name<input id="un"></label><label>PIN (4+)<input id="up" type="password"></label><label>Role<select id="ur"><option value="sup">Supervisor</option><option value="admin">Admin</option></select></label></div><button onclick="addU()">Save person</button>')}
+async function addU(){await api('/api/user',{name:$('un').value,pin:$('up').value,role:$('ur').value});load(true)}
+async function delU(n){if(confirm('Delete '+n+'?')){await api('/api/user?name='+encodeURIComponent(n),null,'DELETE');load(true)}}
+function newPO(){const sups=S.users.filter(u=>u.role=='sup');
+ add(`<h2>New PO</h2><div class="g2"><label>PO no<input id="po"></label><label>Style<input id="st"></label><label>Colour<input id="co"></label><label>Shipment date<input id="sh" type="date"></label><label>Supervisor<select id="su">${sups.map(u=>`<option>${esc(u.name)}</option>`).join('')}</select></label></div>
+ <label>Size range<select id="rg">${Object.keys(RG()).map(k=>`<option>${esc(k)}</option>`).join('')}<option value="">Custom</option></select></label><div id="cb" hidden><input id="cs" placeholder="Custom sizes: 28,30,32"><div class="g2"><input id="cn" placeholder="Name to save this range"><button class="s" onclick="saveRg()">Save range for everyone</button></div></div><div id="qq" class="g2"></div>
+ <details><summary>Fabric and table settings</summary><div class="g2"><label>Fabric<select id="fb">${FAB.map((f,i)=>`<option value="${i}">${f[0]}</option>`).join('')}</select></label><label>Lay height cm<input id="h" type="number"></label><label>Ply thickness mm<input id="th" type="number" step="0.01"></label><label>Max plies<input id="P" type="number"></label><label>Max garments per marker<input id="M" type="number" value="11"></label><label>Extra cut %<input id="x" type="number" value="3"></label><label>Max marker length (0 = none)<input id="ml" type="number" step="0.01" value="0"></label><label>Consumption per piece, base size<input id="c" type="number" step="0.001" value="0.25"></label><label>Consumption grade % per size<input id="cg" type="number" value="5"></label><label>Fabric issued (same unit as consumption)<input id="fi" type="number" step="0.01" value="0"></label></div><label>Grading points (point, base, step per size)<textarea id="gt" rows="3">${GDEF}</textarea></label></details><button class="g" id="mk">Make plan and assign</button>`);
+ const sz=()=>($('rg').value?RG()[$('rg').value]:$('cs').value).split(',').map(s=>s.trim()).filter(s=>s);
+ const q=()=>{$('cb').hidden=!!$('rg').value;$('qq').innerHTML=sz().map((z,i)=>`<label>${esc(z)}<input id="q${i}" type="number" min="0"></label>`).join('')};
+ const fb=()=>{const f=FAB[$('fb').value];$('h').value=f[1];$('th').value=f[2];pl()},pl=()=>$('P').value=Math.floor($('h').value*10/$('th').value)||'';
+ $('rg').onchange=q;$('cs').oninput=q;$('fb').onchange=fb;$('h').oninput=$('th').oninput=pl;q();fb();
+ $('mk').onclick=async()=>{const s=sz(),q=s.map((_,i)=>+$('q'+i).value||0),P=+$('P').value,M=+$('M').value,x=+$('x').value,L=+$('ml').value,b=Math.floor((s.length-1)/2),c0=+$('c').value,cg=+$('cg').value;
+  const cons=s.map((_,i)=>+(c0*(1+(i-b)*cg/100)).toFixed(4));
+  if(!s.length||!q.some(v=>v>0)||q.some(v=>v<0||v%1)||!(P>=1&&P<=1000)||!(M>=1&&M<=30)||!(x>=0)||!(c0>0)||cons.some(v=>!(v>0)))return alert('Check sizes, quantities and settings');
+  const r=solve(q,P,M,x,cons,L);if(!r)return alert('No plan found. Increase max plies or garments per marker.');
+  await api('/api/po',{po:$('po').value,style:$('st').value,col:$('co').value,ship:$('sh').value,sup:$('su').value,fab:+$('fi').value||0,grade:$('gt').value,sizes:s,q,cfg:{P,M,x,L,cons},lays:r.l.map(l=>({m:l.m,p:l.p,done:false,rej:s.map(_=>0),why:'',start:0,end:0,used:0}))});view='dash';await load(true)}}
+async function saveRg(){await api('/api/range',{name:$('cn').value,sizes:$('cs').value});load(true).then(()=>{view='new';render()})}
+function exp(){const q=v=>{let t=String(v==null?'':v);if(/^[=+\-@]/.test(t))t="'"+t;return '"'+t.replace(/"/g,'""')+'"'};
+ const R=[['PO','Style','Colour','Supervisor','Ship','Order','Cut','Rejected','Good','Reject %','Lays done','Minutes','Fabric issued','Fabric used','Status'],...S.pos.map(p=>{const s=stat(p);return[p.po,p.style,p.col,p.sup,p.ship,s.order,s.cut,s.rej,s.good,s.rp,s.n+'/'+p.lays.length,s.min,p.fab,s.used.toFixed(2),done(p)?'Done':'Running']}),[],['PO','Lay','Ratio','Plies','Pieces','Rejected','Start','End','Minutes','Fabric','Reason'],...S.pos.flatMap(p=>p.lays.map((l,k)=>l.done?[p.po,k+1,p.sizes.map((z,i)=>l.m[i]?z+':'+l.m[i]:'').filter(v=>v).join(' '),l.p,sum(l.m)*l.p,sum(l.rej),fmt(l.start),fmt(l.end),mins(l),l.used,l.why]:null).filter(v=>v))];
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+R.map(r=>r.map(q).join(',')).join('\r\n')],{type:'text/csv'}));a.download='cutting-report.csv';a.click()}
+boot();
+</script></html>
